@@ -10,7 +10,7 @@
 #    (cem_linear_raw = concepts in RAW units; cem_linear_noln = no LayerNorm, on request)
 #    (+ nn, no bottleneck, if you ask for it with --models)
 #
-#  Datasets: mnist  pendulum  lidc        (oai: not runnable until images exist)
+#  Datasets: mnist  mnist0 (digits 0-9)  pendulum  lidc   (oai: not runnable until images exist)
 #
 #  Metrics per seed: task, intervention (all concepts true), and the ZERO test:
 #  on test samples with a concept near 0, fix only that concept to the truth.
@@ -105,9 +105,9 @@ while [ $# -gt 0 ]; do
 done
 
 for d in $DATASETS; do
-    case "$d" in mnist|pendulum|lidc) ;;
+    case "$d" in mnist|mnist0|pendulum|lidc) ;;
         oai) echo "ERROR: oai has no images yet; see _oai() in scripts/run_benchmark.py" >&2; exit 1 ;;
-        *)   echo "ERROR: unknown dataset '$d' (mnist pendulum lidc)" >&2; exit 1 ;;
+        *)   echo "ERROR: unknown dataset '$d' (mnist mnist0 pendulum lidc)" >&2; exit 1 ;;
     esac
 done
 for m in $MODELS; do

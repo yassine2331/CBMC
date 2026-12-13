@@ -1,0 +1,27 @@
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}llc@{}}
+\toprule
+Dataset & Condition & CEM (raw) \\
+\midrule
+\multirow{4}{*}{\shortstack[l]{A-MNIST\\($\downarrow$ MAE)}} & Z-none & -- \\
+ & Z-zero & -- \\
+ & Z-all & $11.722 \pm 1.313$ \\
+ & NZ-all & $3.725 \pm 0.555$ \\
+\midrule
+\multirow{4}{*}{\shortstack[l]{Pendulum\\($\downarrow$ MAE)}} & Z-none & -- \\
+ & Z-zero & -- \\
+ & Z-all & $2.031 \pm 0.313$ \\
+ & NZ-all & $1.854 \pm 0.207$ \\
+\midrule
+\multirow{4}{*}{\shortstack[l]{LIDC\\($\uparrow$ bal.\ acc.)}} & Z-none & -- \\
+ & Z-zero & -- \\
+ & Z-all & $0.759 \pm 0.030$ \\
+ & NZ-all & $0.789 \pm 0.028$ \\
+\bottomrule
+\end{tabular}
+\caption{CEM-Linear (raw units) with a real zero: the concept is set to $0$ in its own units, so the gate is exactly $0$. Mean $\pm$ std over 30 seeds.}
+\label{tab:raw_zero_cemraw}
+\end{table}

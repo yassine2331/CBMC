@@ -1,0 +1,44 @@
+% Generated from outputs/results/benchmark/*/raw_zero_eval.csv (scripts/eval_raw_zero.py), 30 seeds.
+\begin{table}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\caption{Interventions with a \emph{real} zero (raw units). For CEM-Linear (raw units) the gate receives exactly $0$; for ours the corresponding normalised value. Mean $\pm$ std over 30 seeds. (a)~ArithmeticMNIST: a digit is set to $0$ and the target is recomputed from the operator; digit $0$ never occurs in training. (b)~Pendulum: $\theta := 0$ (inside the training range) and the targets are recomputed with the generator's formula; $\theta := 2.02$ (nearest training value) is a control with a non-zero gate. (c)~LIDC-IDRI: no ground truth exists for a rating or size of $0$, so we report the fraction of predictions that change class with respect to the intervention with all true concepts, and the balanced accuracy with respect to the original label.}
+\label{tab:raw_zero}
+\begin{tabular}{lcc}
+\toprule
+\multicolumn{3}{l}{\textbf{(a) ArithmeticMNIST} --- Task MAE $\downarrow$}\\
+Intervention & CEM-Linear (raw) & Ours \\
+\midrule
+true digits & $3.72 \pm 0.55$ & $1.30 \pm 0.16$ \\
+$a := 0$ & $11.76 \pm 2.61$ & $7.87 \pm 0.80$ \\
+$b := 0$ & $11.68 \pm 2.51$ & $7.54 \pm 0.94$ \\
+$a := 0$, $\times$ only (target $0$) & $19.07 \pm 4.95$ & $12.99 \pm 1.14$ \\
+$a := 0$, $+$ only (target $b$) & $3.97 \pm 1.25$ & $2.40 \pm 0.71$ \\
+$a, b := 0$ (target $0$) & $6.17 \pm 2.49$ & $5.22 \pm 1.61$ \\
+\midrule
+\multicolumn{3}{l}{\textbf{(b) Pendulum} --- Task MAE $\downarrow$}\\
+Intervention & CEM-Linear (raw) & Ours \\
+\midrule
+true concepts & $1.854 \pm 0.207$ & $0.116 \pm 0.019$ \\
+$\theta := 0$ (gate $= 0$) & $2.031 \pm 0.313$ & $3.083 \pm 0.046$ \\
+$\theta := 2.02$ (control) & $2.023 \pm 0.311$ & $3.084 \pm 0.045$ \\
+\midrule
+\multicolumn{3}{l}{\textbf{(c) LIDC-IDRI} --- predictions changed (\%) / balanced accuracy}\\
+Concept set to $0$ & CEM-Linear (raw) & Ours \\
+\midrule
+none (true concepts) & -- / $0.789 \pm 0.028$ & -- / $0.868 \pm 0.016$ \\
+Subtlety & $0.0$ / $0.789$ & $14.7$ / $0.802$ \\
+Sphericity & $1.1$ / $0.787$ & $3.1$ / $0.865$ \\
+Margin & $14.0$ / $0.720$ & $17.8$ / $0.788$ \\
+Lobulation & $0.0$ / $0.789$ & $2.4$ / $0.868$ \\
+Spiculation & $0.0$ / $0.789$ & $1.6$ / $0.868$ \\
+Texture & $7.9$ / $0.751$ & $33.0$ / $0.682$ \\
+Diameter & $0.6$ / $0.788$ & $3.1$ / $0.867$ \\
+Volume & $22.5$ / $0.645$ & $0.0$ / $0.868$ \\
+Surface area & $8.8$ / $0.772$ & $0.1$ / $0.868$ \\
+\midrule
+All concepts & $67.8$ / $0.385$ & $15.4$ / $0.782$ \\
+\bottomrule
+\end{tabular}
+\end{table}

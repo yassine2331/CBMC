@@ -2,8 +2,6 @@
 %  Draft Results text (framing). Numbers from appendix_results.tex
 %  (re-evaluated checkpoints, <model>_eval.csv, 30 seeds everywhere).
 %  All errors are MAE in raw units.
-%  CBM sentences assume the rerun with per-concept MLPs keeps the same
-%  ordering -- check before submission.
 % =====================================================================
 
 \subsection{Summary of findings}
@@ -43,6 +41,24 @@ A single zeroed concept is compensated by the remaining blocks in both settings
 bottleneck that is zero. This explains why it is pronounced with two concepts
 (ArithmeticMNIST, Pendulum) and not visible on LIDC-IDRI, where nine concepts
 are rarely zero together.
+
+A tempting fix is to avoid normalisation and gate the embeddings with the
+concepts in their original units, where, for example, no digit is $0$.
+CEM-Linear (raw units) does remove the zero effect on ArithmeticMNIST
+(intervened task MAE $3.67$ on the zero group vs.\ $3.74$ elsewhere), but at a
+large cost everywhere: its task error is $1.5\times$ ours on ArithmeticMNIST
+($3.86$ vs.\ $2.59$; intervened $3.72$ vs.\ $1.30$) and $14\times$ on Pendulum
+($1.80$ vs.\ $0.126$), and on LIDC-IDRI it loses $6.5$ points of balanced
+accuracy without intervention ($0.766$ vs.\ $0.831$) and $8$ points with it
+($0.789$ vs.\ $0.868$; all $p < 10^{-8}$). The concepts then differ in scale
+by orders of magnitude (LIDC-IDRI volumes reach $1.9 \times 10^4$ mm$^3$, ratings
+are at most $5$), so the gate is dominated by the largest-valued concepts, and
+a raw value of $0$ remains possible whenever the range includes it (the
+pendulum angle). The same scale issue is visible in its concept error, which
+is the lowest of all models on LIDC-IDRI ($0.109$ vs.\ $0.115$ relative MAE),
+where the raw-unit loss favours the large size measurements, but the highest
+among the continuous models on Pendulum ($14.1$ vs.\ $6.8$ for the pendulum
+angle).
 
 \paragraph{Interpolation versus discretisation.}
 Binning removes the zero problem as well, since no embedding is multiplied by
@@ -85,10 +101,10 @@ On LIDC-IDRI the radiologists' concepts are subjective, noisy and do not
 determine malignancy, and here the continuous CEM variants are statistically
 indistinguishable under intervention (balanced accuracy $0.868$, $0.869$,
 $0.872$ for CEM, CEM-Linear and CEM-Linear (no LN); differences to ours
-$p \ge 0.14$). All three improve over CBM ($0.847$) by $2.1$--$2.5$ points
-(ours vs.\ CBM: $p < 10^{-4}$). \todo{Check against the CBM
-rerun.} Without intervention, ours is $1.2$ points below CEM-Linear (no LN)
-($0.831$ vs.\ $0.843$, $p = 0.006$) and tied with CEM-Linear. The zero failure
+$p \ge 0.14$). All three improve over CBM ($0.843$) by $2.6$--$2.9$ points
+(ours vs.\ CBM: $p < 10^{-6}$). Without intervention, ours is $1$ point below
+CBM ($0.831$ vs.\ $0.841$, $p = 0.02$) and $1.2$ points below CEM-Linear (no LN)
+($0.843$, $p = 0.006$), and tied with CEM-Linear. The zero failure
 does not appear on this dataset (Table~\ref{tab:app-lidc-zero}). We read this as
 evidence that the representation we propose does not cost performance on real
 data, while it removes a failure mode that the multiplicative variants exhibit
@@ -101,12 +117,12 @@ but these concepts agree with the input. The swap test
 each input the concepts of another sample. On Pendulum, where the target is a
 function of the concepts, CBM follows them exactly (its head sees nothing
 else), whereas every embedding model partly predicts from the input: the error
-with respect to the new target (task MAE) is $0.44$ for CBM, $1.41$ for
+with respect to the new target (task MAE) is $0.37$ for CBM, $1.41$ for
 CEM-Linear (no LN), $2.22$--$2.59$ for the binned models, $2.47$ for
 CEM-Linear and $2.97$ for ours, and our predictions stay close to the
 \emph{original} target (MAE $0.62$). On
 LIDC-IDRI the pattern is weaker but the same (balanced accuracy against the new
-label $0.66$--$0.67$ for the continuous CEMs, $0.70$--$0.73$ binned, $0.85$
+label $0.66$--$0.67$ for the continuous CEMs, $0.70$--$0.73$ binned, $0.84$
 CBM). Anchor interpolation therefore gives the most accurate interventions when
 the intervened concepts are consistent with the input, and the least faithful
 ones when they are not: the input-dependent anchors carry enough information

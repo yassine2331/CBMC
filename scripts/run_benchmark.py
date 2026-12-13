@@ -20,7 +20,8 @@ Models (same encoder, head and training loop; only the bottleneck differs):
 
 Datasets:
 
-    mnist      ArithmeticMNIST. concepts: the 2 digits. task: the arithmetic result (regression)
+    mnist      ArithmeticMNIST. concepts: the 2 digits (1-9). task: the arithmetic result (regression)
+    mnist0     the same with digits 0-9, c = (d - 5) / 5: digit 5 is the normalised zero, digit 0 the raw zero
     pendulum   concepts: pendulum angle theta, light angle phi.
                task: shadow length + shadow position (regression).
                The old runs used concepts == target, which makes a CBM trivially
@@ -143,14 +144,21 @@ class _Map(Dataset):
         return self.fn(*self.base[i])
 
 
-def _mnist(args, seed):
+def _mnist(args, seed, with_zero=False):
+    """with_zero=False: digits 1-9, c = (d - 5) / 4  (min-max: 1 -> -1, 5 -> 0, 9 -> +1)
+       with_zero=True ('mnist0'): digits 0-9, c = (d - 5) / 5  (0 -> -1, 5 -> 0, 9 -> 0.8),
+       so digit 5 is still the normalised zero and digit 0 is a real zero in raw units."""
     from cbmc.data.arithmetic_mnist import ArithmeticMNISTDataset
     ops = tuple(args.operators)
-    kw = dict(mnist_root="data/generated/MNIST", img_size=64, operators=ops, digits=None)
+    if with_zero and "/" in ops:
+        raise ValueError("mnist0 contains the digit 0: the '/' operator would divide by zero")
+    digits = tuple(range(10)) if with_zero else None
+    kw = dict(mnist_root="data/generated/MNIST", img_size=64, operators=ops, digits=digits)
     # the dataset itself is fixed across seeds (as in run_experiment.py); seeds vary the model
     tr = ArithmeticMNISTDataset(train=True, num_samples=10000, seed=42, **kw)
     te = ArithmeticMNISTDataset(train=False, num_samples=2000, seed=43, **kw)
-    norm = lambda x, c, y: (x, (c - 5.0) / 4.0, torch.as_tensor(y, dtype=torch.float32).view(1))
+    mean, scale = (5.0, 5.0) if with_zero else (5.0, 4.0)
+    norm = lambda x, c, y: (x, (c - mean) / scale, torch.as_tensor(y, dtype=torch.float32).view(1))
     # targets without rendering images: replay the dataset's per-index RNG
     ys = []
     for i in range(len(tr)):
@@ -158,11 +166,12 @@ def _mnist(args, seed):
         a = rng.choice(tr._allowed_digits); rng.choice(tr._digit_indices[a])
         b = rng.choice(tr._allowed_digits)
         op = tr.operator_list[i]
-        ys.append({"+": a + b, "-": a - b, "x": a * b, "/": a / b}[op])
+        ys.append({"+": lambda: a + b, "-": lambda: a - b, "x": lambda: a * b, "/": lambda: a / b}[op]())
     ys = torch.tensor(ys, dtype=torch.float32)
     return dict(train=_Map(tr, norm), test=_Map(te, norm),
                 encoder=lambda: Conv2DEncoder(1), concepts=["digit_a", "digit_b"],
-                lo=torch.tensor([1.0, 1.0]), hi=torch.tensor([9.0, 9.0]),       # (d-5)/4 == min-max on 1..9
+                # raw = lo + (c + 1) / 2 * (hi - lo) must invert the normalisation above
+                lo=torch.tensor([mean - scale] * 2), hi=torch.tensor([mean + scale] * 2),
                 task="regression", n_out=1, y_mean=ys.mean(), y_std=ys.std(),
                 class_weight=None,
                 defaults=dict(epochs=30, lr=1e-3, batch_size=128, weight_decay=0.0,
@@ -229,7 +238,8 @@ def _oai(args, seed):
         "loader here returning the same dict as _mnist/_lidc.")
 
 
-DATASETS = {"mnist": _mnist, "pendulum": _pendulum, "lidc": _lidc, "oai": _oai}
+DATASETS = {"mnist": _mnist, "mnist0": lambda a, s: _mnist(a, s, with_zero=True),
+            "pendulum": _pendulum, "lidc": _lidc, "oai": _oai}
 SEED_DEPENDENT = {"lidc"}            # split by patient changes with the seed
 _CACHE = {}
 
@@ -251,9 +261,14 @@ def n_bins_of(model):
     return int(model[len("binned"):]) if model.startswith("binned") else 0
 
 
+BIN_EPS = 0.0    # mnist0: every digit lies exactly on a bin edge; float error would put two
+                 # digits in one bin (0 and 1 for k=10), so main() sets 1e-4 for that dataset.
+                 # 0 elsewhere, so the existing checkpoints keep the bins they were trained with.
+
+
 def to_bins(c, k):
     """[-1,1] -> bin index 0..k-1."""
-    return ((c + 1) / 2 * k).floor().clamp(0, k - 1).long()
+    return ((c + 1) / 2 * k + BIN_EPS).floor().clamp(0, k - 1).long()
 
 
 def bin_centres(idx, k):
@@ -503,7 +518,7 @@ def summarize(dataset, tag=""):
                 continue
             v = np.array([float(r[k]) if r.get(k) not in ("", None) else np.nan for r in rows])
             if np.isfinite(v).any():
-                s[f"{k}_mean"], s[f"{k}_std"] = np.nanmean(v), np.nanstd(v)
+                s[f"{k}_mean"], s[f"{k}_std"] = round(float(np.nanmean(v)), 3), round(float(np.nanstd(v)), 3)
                 if k not in metrics:
                     metrics.append(k)
         out_rows.append(s)
@@ -521,7 +536,7 @@ def summarize(dataset, tag=""):
         cells = []
         for r in out_rows:
             if f"{m}_mean" in r:
-                cells.append(f"{r[f'{m}_mean']:.4g} ± {r[f'{m}_std']:.2g}")
+                cells.append(f"{r[f'{m}_mean']:.3f} ± {r[f'{m}_std']:.3f}")
             else:
                 cells.append("—")
         print(f"{m:26}" + "".join(f"{c:>22}" for c in cells))
@@ -563,6 +578,8 @@ def main():
                     help="no training: load outputs/models/benchmark/<dataset>/<model>_seed<N>.pt and "
                          "re-evaluate (results go to the usual csv; use --tag / --out-root to keep them apart)")
     a = ap.parse_args()
+    global BIN_EPS
+    BIN_EPS = 1e-4 if a.dataset == "mnist0" else 0.0
     os.chdir(ROOT)
     global OUT_ROOT
     if a.out_root:

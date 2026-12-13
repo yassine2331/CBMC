@@ -1,0 +1,86 @@
+% =====================================================================
+%  Experimental setup -- drop-in replacement for \section{Experimental Setup}
+%  in main.tex. Structure follows 0781.pdf: Datasets / Evaluation metrics /
+%  Baselines. Numbers match appendix_results.tex. New bib keys (lecun1998gradient,
+%  yang2021causalvae, burgess2018shapes3d) were added to refs.bib.
+% =====================================================================
+
+\subsection{Experiment Setup}
+\label{sec:setup}
+
+\paragraph{Datasets.}
+We evaluate on three prediction benchmarks with continuous concepts and one
+generative benchmark. \emph{ArithmeticMNIST} renders two MNIST digits
+\citep{lecun1998gradient} and an operator ($+$ or $\times$) on a $64 \times 64$
+canvas; the concepts are the two digit values ($1$--$9$) and the target is the
+result of the operation (10{,}000 training and 2{,}000 test images). Because the
+operator is visible in the image but is not a concept, the task cannot be solved
+from the concepts alone. \emph{Pendulum} \citep{yang2021causalvae} contains
+rendered scenes of a pendulum lit by a point source; the concepts are the
+pendulum angle and the light angle, and the targets are the position and length
+of the shadow, a deterministic function of the two concepts (70{,}000 training
+and 20{,}000 test images). \emph{LIDC-IDRI} \citep{armato2011lidc} is a
+real-world clinical dataset of chest CT scans annotated by up to four
+radiologists. We extract a $64^3$\,mm cube around each nodule, resampled to
+$1$\,mm isotropic voxels, and keep the nodules annotated by at least three
+radiologists whose mean malignancy rating is not exactly $3$, which yields
+1{,}180 nodules from 638 patients. Each nodule has nine concepts: six radiologist ratings on a $1$--$5$ scale
+(subtlety, sphericity, margin, lobulation, spiculation, texture) and three
+measurements computed from the traced contours (diameter, volume, surface area);
+the target is binary malignancy. LIDC-IDRI is split by patient ($80/20$), with
+a different split for every seed. Finally, for generation we use
+\emph{Shapes3D} \citep{burgess2018shapes3d} (a $300$k-image subset, $64 \times
+64$), supervising five factors (floor, wall and object hue, scale, orientation)
+as concepts while deliberately leaving the object \emph{shape} unsupervised, so
+that it can reach the decoder only through the concept embeddings. On all
+datasets, concepts are scaled to $[-1, 1]$ with the minimum and maximum of the
+training set.
+
+\paragraph{Evaluation metrics.}
+For the regression tasks (ArithmeticMNIST, Pendulum) we report the
+\emph{Task MAE}, the mean absolute error of the prediction in the units of the
+target, and for LIDC-IDRI the \emph{balanced accuracy} of the malignancy
+prediction, since the classes are imbalanced. \emph{Concept MAE} is the mean
+absolute error of the predicted concepts after mapping them back to their
+original units (digits, angles, rating points, mm, mm$^2$, mm$^3$); on
+LIDC-IDRI we divide it by each concept's range so that the nine concepts can
+be averaged. \emph{Intervention} reports the task metric after replacing all
+predicted concepts with the ground truth. To test the failure mode of
+multiplicative embeddings, the \emph{zero test} restricts evaluation to test
+samples in which at least one concept is $0$ after normalisation (e.g.\ every
+digit $5$), and compares the error after intervention on this group with the
+error on the remaining samples. The \emph{swap test} gives each test input the
+concepts of another, randomly paired test sample and measures whether the
+prediction follows the new concepts or the input. For Shapes3D we report the
+reconstruction loss and concept accuracy; for counterfactual edits (changing
+$1$--$5$ concepts of a test image), the error with respect to the true
+counterfactual image from the dataset and the accuracy with which an
+independently trained concept classifier recognises the requested concepts in
+the generated image; and, when concepts are set to $0$, the accuracy with which
+a shape classifier still recognises the original object shape. Lower MAE and higher accuracy indicate better performance. All
+results are the mean $\pm$ standard deviation over 30 seeds (one seed for
+Shapes3D), and every model is compared with ours by a two-sided Wilcoxon
+signed-rank test paired by seed.
+
+\paragraph{Baselines.}
+We compare with the concept bottleneck model (\textbf{CBM})
+\citep{koh2020concept}, whose head receives only the scalar concept values,
+and with continuous adaptations of the concept embedding model
+\citep{zarlenga2022concept}. \textbf{CEM-Linear} uses one embedding per concept
+scaled by the concept value, $c_i\,\varphi_i(z)$, followed by LayerNorm;
+\textbf{CEM-Linear (no LN)} removes the LayerNorm; and \textbf{CEM-Linear (raw
+units)} gates the embeddings with the concepts in their original, unnormalised
+units, a natural way to avoid concepts equal to $0$. Finally, the
+\textbf{Binned} baselines discretise each concept into $k \in \{5, 10, 15\}$
+equal-width bins and treat it as a categorical concept with one embedding per
+bin, as in the original CEM. On Shapes3D we additionally include a VAE
+without concepts and a categorical CEM with one embedding per factor value,
+which is exact there because the factors lie on a known grid. All models share the same encoder ($2$D CNN for
+ArithmeticMNIST and Pendulum, $3$D CNN for LIDC-IDRI), the same concept
+networks (an MLP of width $64$ and depth $2$ per concept), $16$-dimensional
+concept embeddings and the same task head, so that only the bottleneck differs.
+They are trained with the same loss (task loss plus concept loss, weight
+$1$), the same optimiser and the same number of epochs per dataset, and the
+ground-truth concepts are fed to the head with probability $0.25$ per batch
+(intervention training). The remaining training details are in
+Appendix~\ref{app:protocol}.

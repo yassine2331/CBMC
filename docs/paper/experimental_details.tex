@@ -1,0 +1,346 @@
+% =====================================================================
+%  EXPERIMENTAL DETAILS -- reference sheet (not paper text).
+%  Every number here was checked against the code and the result files on
+%  2026-11-27:
+%    scripts/run_benchmark.py          (prediction benchmark)
+%    cbmc/concepts/cem.py, categorical.py   (bottlenecks)
+%    scripts/prepare_lidc.py, train_lidc.py (LIDC-IDRI data)
+%    scripts/train_shapes3d_gen.py      (generation)
+%    outputs/results/benchmark/<dataset>/<model>_eval.csv
+%  Compiles on its own (booktabs, amsmath), or \input it after \appendix.
+% =====================================================================
+
+\section{Experimental details (reference)}
+\label{app:details}
+\sloppy
+
+% ---------------------------------------------------------------------
+\subsection{Overview}
+
+\begin{itemize}
+  \item Pipeline for prediction: input $\to$ encoder $\to$ concept bottleneck
+        $\to$ task head. Only the bottleneck differs between models; encoder,
+        concept-network sizes, head (for the embedding models), loss, optimiser,
+        epochs and data are identical.
+  \item Prediction benchmarks: ArithmeticMNIST, Pendulum, LIDC-IDRI.
+        Generation benchmark: Shapes3D (conditional VAE).
+  \item 8 models $\times$ 3 datasets $\times$ 30 seeds $= 720$ trained models
+        for prediction; Shapes3D: 6 models, 1 seed.
+  \item All reported prediction numbers come from re-evaluating the saved
+        final-epoch checkpoints with one script (\texttt{eval\_local.sh}); they
+        match the values logged at the end of training up to GPU
+        non-determinism.
+\end{itemize}
+
+% ---------------------------------------------------------------------
+\subsection{Datasets}
+
+\paragraph{ArithmeticMNIST.}
+\begin{itemize}
+  \item Each sample is a $28 \times 84$ grayscale canvas with three panels
+        [digit $a$ $\mid$ operator $\mid$ digit $b$], resized to $64 \times 64$,
+        1 channel, normalised with the MNIST mean/std ($0.1307$, $0.3081$).
+  \item Digits are drawn uniformly from $\{1, \dots, 9\}$ (no $0$) from MNIST
+        \citep{lecun1998gradient}; training samples use MNIST-train digits,
+        test samples MNIST-test digits.
+  \item Operator: $+$ or $\times$, uniformly at random; rendered as a glyph in
+        the middle panel. The operator is \emph{not} a concept.
+  \item Concepts (2): $a$, $b \in \{1, \dots, 9\}$.
+        Normalised: $(d - 5)/4 \in [-1, 1]$, so digit $5$ is exactly $0$.
+  \item Target: $a + b \in [2, 18]$ or $a \times b \in [1, 81]$ (regression).
+  \item Size: 10{,}000 train, 2{,}000 test. The dataset is generated once
+        (data seeds 42 and 43) and is identical for every model seed.
+  \item The task cannot be solved from the concepts alone (the operator is only
+        in the image), so a pure CBM is limited.
+\end{itemize}
+
+\paragraph{Pendulum.}
+\begin{itemize}
+  \item Synthetic scenes of a pendulum lit by a point light source
+        \citep{yang2021causalvae}; $96 \times 96$ PNGs converted to RGB and
+        resized to $64 \times 64$, values in $[0, 1]$.
+  \item Concepts (2): pendulum angle $\theta \in [-200, 200]$ and light angle
+        $\varphi \in [60.2, 140]$ (units of the generator).
+  \item Targets (2): shadow length ($\approx 3$--$11.7$) and shadow position
+        ($\approx -3.8$--$23.9$), a deterministic function of $(\theta,\varphi)$.
+        Targets are standardised with the training mean/std for the loss;
+        errors are reported in the original units.
+  \item Size: 70{,}000 train, 20{,}000 test (all used). Identical for every
+        seed.
+\end{itemize}
+
+\paragraph{LIDC-IDRI.}
+\begin{itemize}
+  \item Chest CT scans from LIDC-IDRI \citep{armato2011lidc}, each nodule
+        annotated by up to four radiologists.
+  \item Preprocessing: each scan is resampled to $1$\,mm isotropic voxels
+        (native slice spacing varies from $0.6$ to $5$\,mm); a $64^3$ cube
+        ($64$\,mm side) is cropped around the mean centroid of the
+        annotations; Hounsfield units clipped to $[-1000, 400]$ and scaled to
+        $[0, 1]$. Input: $1 \times 64 \times 64 \times 64$.
+  \item Extracted: 2{,}628 nodules from 875 patients. \textbf{Used}: nodules
+        with $\geq 3$ annotations whose mean malignancy is not exactly $3$:
+        \textbf{1{,}180 nodules from 638 patients} (657 benign, 523
+        malignant).
+  \item Label: mean malignancy rating $> 3$ $\to$ malignant, $< 3$ $\to$
+        benign (standard convention), $= 3$ dropped.
+  \item Concepts (9), each the mean over the annotating radiologists:
+        six ratings -- subtlety (1--5), sphericity (2--5 observed), margin
+        (1--5), lobulation (1--4.7 observed), spiculation (1--5), texture
+        (1--5) -- and three measurements from the traced contours -- diameter
+        (4.5--46.8\,mm), volume (26--19{,}179\,mm$^3$), surface area
+        (38--5{,}391\,mm$^2$).
+  \item Split: by patient (\texttt{GroupShuffleSplit}, 80/20), redrawn for
+        every seed (random state = seed), identical for all models within a
+        seed. Train 940--953, test 214--261 nodules (mean 233).
+  \item Augmentation (train only): a random one of the 48 symmetries of the
+        cube (axis permutation + per-axis flips) and a random circular shift of
+        up to $\pm 3$ voxels per axis. Only isometries, so the size concepts
+        stay valid.
+  \item Class-weighted cross-entropy, weights $n / (2 n_c)$ from the training
+        split.
+\end{itemize}
+
+\paragraph{Concept normalisation (all datasets).}
+Every concept is min--max scaled to $[-1, 1]$ on the training split:
+$c = 2 (r - r_{\min}) / (r_{\max} - r_{\min}) - 1$. The ``zero'' of a concept
+is therefore the middle of its range (digit $5$, LIDC rating $3$, $\theta = 0$).
+CEM-Linear (raw units) is the only model that works with the raw values $r$.
+
+\paragraph{Shapes3D.}
+\begin{itemize}
+  \item 480{,}000 rendered $64 \times 64$ RGB images, all combinations of six
+        factors \citep{burgess2018shapes3d}: floor hue, wall hue, object hue
+        (10 levels each, $0$--$0.9$), scale (8 levels, $0.75$--$1.25$), shape
+        (4 levels), orientation (15 levels, $-30^\circ$ to $30^\circ$).
+  \item Concepts (5): floor hue, wall hue, object hue, scale, orientation.
+        Shape is deliberately \emph{not} a concept.
+  \item Random 300k-image subset (seed 42); 10\% test, 5\% validation.
+\end{itemize}
+
+% ---------------------------------------------------------------------
+\subsection{Architectures}
+
+\paragraph{Encoders.}
+\begin{itemize}
+  \item ArithmeticMNIST, Pendulum: 3 blocks of
+        [Conv2d $3 \times 3$ (padding 1) $\to$ ReLU $\to$ MaxPool $2$], channels
+        $32, 64, 128$; global average pooling $\to$ $h \in \mathbb{R}^{128}$.
+        Input channels: 1 (MNIST), 3 (Pendulum).
+  \item LIDC-IDRI: 4 blocks of [Conv3d $3^3$ (padding 1) $\to$ BatchNorm3d
+        $\to$ ReLU $\to$ Dropout3d $0.1$ $\to$ MaxPool3d $2$], channels
+        $16, 32, 64, 128$; global average pooling $\to$ $h \in \mathbb{R}^{128}$.
+\end{itemize}
+
+\paragraph{Shared building block.}
+All concept networks are MLPs
+$[\text{Linear} \to \text{ReLU} \to \text{Dropout}(0.1)] \times 2 \to \text{Linear}$
+with hidden width $64$. Embedding size $m = 16$ per concept. $C$ = number of
+concepts.
+
+\paragraph{Bottlenecks.} (For each concept $i$; $\hat c_i$ is the predicted
+concept, $\tilde c_i$ the value used downstream: $\hat c_i$, or the ground
+truth under intervention.)
+\begin{itemize}
+  \item \textbf{CBM}: $\hat c_i = g_i(h)$, one MLP per concept
+        ($128 \to 64 \to 64 \to 1$). Head: MLP
+        $C \to 32 \to 32 \to n_{\text{out}}$ (ReLU) on the $C$ scalars
+        $\tilde c$. Intervention replaces $\hat c_i$ by $c_i$.
+  \item \textbf{CEM (ours)}: two embedding MLPs per concept,
+        $e_i^{+}(h), e_i^{-}(h) \in \mathbb{R}^{16}$;
+        $\hat c_i = g_i([e_i^{+}; e_i^{-}])$ (MLP $32 \to 64 \to 64 \to 1$, no
+        output activation);
+        $w_i = \operatorname{clamp}(\tilde c_i / 2 + 1/2,\, 0,\, 1)$;
+        $z_i = w_i e_i^{+} + (1 - w_i) e_i^{-}$. Output:
+        $\operatorname{LayerNorm}([z_1; \dots; z_C]) \in \mathbb{R}^{16C}$.
+  \item \textbf{CEM-Linear}: one embedding MLP per concept,
+        $\varphi_i(h) \in \mathbb{R}^{16}$; $\hat c_i = g_i(\varphi_i)$ (MLP
+        $16 \to 64 \to 64 \to 1$); $z_i = \tilde c_i\, \varphi_i(h)$; output
+        $\operatorname{LayerNorm}([z_1; \dots; z_C])$.
+  \item \textbf{CEM-Linear (no LN)}: as CEM-Linear without the LayerNorm.
+  \item \textbf{CEM-Linear (raw units)}: as CEM-Linear (with LayerNorm), but
+        $\hat c_i$ and the gate $\tilde c_i$ are in raw units
+        ($z_i = \tilde r_i\, \varphi_i(h)$), the concept loss is the MSE in raw
+        units, and interventions pass raw values.
+  \item \textbf{Binned, $k$} ($k \in \{5, 10, 15\}$): each concept's $[-1,1]$
+        range is cut into $k$ equal-width bins. One embedding MLP per
+        (concept, bin), $a_{i,s}(h) \in \mathbb{R}^{16}$; bin logits
+        $\ell_i = g_i([a_{i,1}; \dots; a_{i,k}])$ (MLP $16k \to 64 \to 64 \to k$);
+        $z_i = \sum_s \operatorname{softmax}(\ell_i)_s\, a_{i,s}$; output
+        $\operatorname{LayerNorm}([z_1; \dots; z_C])$. Intervention replaces the
+        softmax by the one-hot of the true bin. The predicted concept value is
+        the centre of the arg-max bin.
+  \item Head of all embedding models: one linear layer
+        $16C \to n_{\text{out}}$ ($n_{\text{out}} = 1$ MNIST, $2$ Pendulum,
+        $2$ LIDC logits).
+\end{itemize}
+
+\paragraph{Parameter counts.}
+\begin{table}[h]
+\centering\small
+\caption{Trainable parameters (encoder + bottleneck + head).}
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Model} & \textbf{ArithmeticMNIST} & \textbf{Pendulum} & \textbf{LIDC-IDRI} \\
+\midrule
+CBM                    & 118{,}819 & 119{,}428 & 405{,}227 \\
+CEM (ours)             & 159{,}267 & 159{,}876 & 591{,}275 \\
+CEM-Linear             & 130{,}307 & 130{,}916 & 460{,}955 \\
+CEM-Linear (no LN)     & 130{,}243 & 130{,}852 & 460{,}667 \\
+CEM-Linear (raw units) & 130{,}307 & 130{,}916 & 460{,}955 \\
+Binned, $k{=}5$        & 246{,}667 & 247{,}276 & 984{,}575 \\
+Binned, $k{=}10$       & 392{,}117 & 392{,}726 & 1{,}639{,}100 \\
+Binned, $k{=}15$       & 537{,}567 & 538{,}176 & 2{,}293{,}625 \\
+\bottomrule
+\end{tabular}
+\end{table}
+Ratios to ours: binned $1.5\times$, $2.5\times$, $3.4\times$ (MNIST, Pendulum)
+and $1.7\times$, $2.8\times$, $3.9\times$ (LIDC-IDRI); bottleneck size grows
+linearly in $k$, ours is fixed at two anchors per concept.
+
+% ---------------------------------------------------------------------
+\subsection{Training}
+
+\paragraph{Loss.}
+$\mathcal{L} = \mathcal{L}_{\text{task}} + \lambda\, \mathcal{L}_{\text{concept}}$,
+$\lambda = 1$.
+Task loss: MSE on standardised targets (regression) or class-weighted
+cross-entropy (LIDC-IDRI). Concept loss: MSE in normalised units (continuous
+models; raw units for CEM-Linear (raw units)), mean cross-entropy over concepts
+(binned models).
+
+\paragraph{Intervention training.}
+With probability $0.25$ per batch, the ground-truth concepts replace the
+predictions for \emph{all} concepts of \emph{all} samples in the batch (the
+concept loss is still computed on the predictions).
+
+\paragraph{Hyperparameters.}
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lccc}
+\toprule
+ & \textbf{ArithmeticMNIST} & \textbf{Pendulum} & \textbf{LIDC-IDRI} \\
+\midrule
+Epochs                & 30          & 20          & 250 \\
+Batch size            & 128         & 64          & 16 \\
+Optimiser             & Adam        & Adam        & AdamW \\
+Learning rate         & $10^{-3}$   & $10^{-3}$   & $10^{-3}$ \\
+Weight decay          & 0           & 0           & $0.01$ \\
+Encoder dropout       & --          & --          & Dropout3d $0.1$ \\
+Concept-MLP dropout   & $0.1$       & $0.1$       & $0.1$ \\
+Concept weight $\lambda$ & 1        & 1           & 1 \\
+Intervention prob.    & $0.25$      & $0.25$      & $0.25$ \\
+Augmentation          & --          & --          & yes (see above) \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{itemize}
+  \item No learning-rate schedule, no early stopping, no validation set: the
+        model after the last epoch is evaluated.
+  \item No per-model tuning: every model uses the same hyperparameters on a
+        dataset.
+  \item Seeds 41--70. The seed sets parameter initialisation, data order,
+        intervention sampling and (LIDC-IDRI only) the patient split.
+\end{itemize}
+
+% ---------------------------------------------------------------------
+\subsection{Evaluation}
+
+\begin{itemize}
+  \item \textbf{Task}: MAE in target units (ArithmeticMNIST; Pendulum, averaged
+        over the two outputs); balanced accuracy and accuracy (LIDC-IDRI,
+        arg-max). MSE is also stored.
+  \item \textbf{Intervention}: all concepts replaced by the ground truth
+        (binned: the true bin).
+  \item \textbf{Concept error}: MAE after mapping predictions back to raw
+        units, per concept; LIDC-IDRI additionally the \emph{relative} MAE
+        (divided by the training range, averaged over concepts). Binned models
+        are scored at the predicted bin centre, so they have a quantisation
+        floor. Bin accuracy for binned models.
+  \item \textbf{Zero test}: a test sample is in the zero group if any concept
+        satisfies $|c_i| \le 0.025$ (normalised units). Zero-group sizes:
+        404 of 2{,}000 (MNIST: every sample with a digit $5$), 988 of 20{,}000
+        (Pendulum), 52 of 233 on average (LIDC-IDRI, range 38--69). Reported on
+        that group: no intervention; only the zero-valued concept(s) set to the
+        truth (others predicted); all concepts set to the truth; and full
+        intervention on the complementary group for reference.
+  \item \textbf{Swap test}: each test input $x_A$ receives all concepts $c_B$
+        of another sample, paired by a random permutation within each test
+        batch of 256 (fixed generator seed 0, identical for all models). The
+        output is scored against $y_B$ and against $y_A$. Meaningful for
+        Pendulum ($y$ is a function of the concepts); for LIDC-IDRI $y_B$ is
+        only the most consistent label; not reported for ArithmeticMNIST (the
+        operator is not a concept).
+  \item \textbf{Statistics}: mean $\pm$ standard deviation (population,
+        ddof $=0$) over 30 seeds; each model vs.\ CEM (ours) with a two-sided
+        Wilcoxon signed-rank test paired by seed, $\alpha = 0.05$, no
+        multiple-comparison correction.
+\end{itemize}
+
+% ---------------------------------------------------------------------
+\subsection{Shapes3D (generation)}
+
+\begin{itemize}
+  \item Conditional VAE: convolutional encoder (channels $32, 64, 128, 256$),
+        latent dimension $16$, decoder channels $128, 64, 32, 32$, output
+        $64 \times 64$ RGB. The concept bottleneck sits between the latent $z$
+        and the decoder, so the decoder sees only the concept embeddings.
+  \item Models: VAE (no concepts), CBM, CEM (ours), CEM-Linear, categorical
+        CEM (one embedding per factor level), Binned ($k = 10$).
+  \item Loss: reconstruction (BCE summed over pixels) $+$ KL (weight $1$,
+        linear warm-up over the first 5 epochs) $+ 100 \times$ concept loss.
+        The concept loss is averaged over the sampled $z$ and the posterior
+        mean $\mu$.
+  \item Cycle loss (weight $100$): decode $\mu$ with shuffled target concepts,
+        re-encode the result, and ask the bottleneck to read the targets back;
+        encoder gradients are zeroed in this step.
+  \item Intervention probability $0.5$; 50 epochs; batch 256; Adam, learning
+        rate $10^{-3}$; checkpoint with the best validation
+        reconstruction $+ 100 \times$ concept MSE. One seed.
+  \item \textbf{Counterfactual fine-tuning}: from the standard checkpoints, 3
+        passes over 100k images, learning rate $10^{-4}$, extra loss
+        $\mathrm{BCE}(\operatorname{dec}(\operatorname{cem}(z_A, c_B)), x_B)$,
+        where $B$ is the real image that differs from $A$ in
+        $k \sim \mathcal{U}\{1, \dots, 5\}$ concepts. Requires the full factor
+        grid, hence only possible on Shapes3D. Applied to CEM and CEM-Linear so
+        far.
+  \item \textbf{Judges}: two CNNs (4 conv blocks, $32$--$256$ channels)
+        trained on real images only: a concept regressor and a shape
+        classifier, both 100\% accurate on real test images. Judge accuracy:
+        fraction of requested concepts read back within half a factor level.
+  \item \textbf{Counterfactual error}: BCE between the edited image
+        $\operatorname{dec}(\operatorname{cem}(\mu_A, c_B))$ and the real $x_B$;
+        2{,}048 test images.
+  \item \textbf{Zero test}: $j$ concepts set to $0$ in normalised units (hue
+        $0.45$, scale $1.0$, orientation $0^\circ$), others at their true
+        values, averaged over all subsets of size $j$; shape accuracy of the
+        output (chance $0.25$).
+\end{itemize}
+
+% ---------------------------------------------------------------------
+\subsection{Compute}
+
+\begin{itemize}
+  \item Training: SLURM cluster, one job per dataset $\times$ model, each on a
+        1g MIG slice of a data-centre GPU, 4 CPU cores, 28\,GB RAM.
+  \item Training time per seed (mean): ArithmeticMNIST $\approx 1$\,min;
+        Pendulum $4$--$6$\,min; LIDC-IDRI $11$--$20$\,min (binned $k{=}15$
+        slowest). Total for the prediction benchmark $\approx 75$ GPU-hours.
+  \item Evaluation: Apple-silicon laptop (PyTorch MPS backend).
+  \item Shapes3D: same cluster, one GPU slice per model.
+\end{itemize}
+
+% ---------------------------------------------------------------------
+\subsection{Things to be careful about when writing}
+
+\begin{itemize}
+  \item \texttt{main.tex} (Experimental Setup) still says ``2{,}628 nodules from
+        875 patients'', ``15 seeds'', ``5 seeds'' and MSE metrics. The
+        benchmark uses 1{,}180 nodules / 638 patients, 30 seeds, MAE.
+  \item Benchmark models are evaluated at the last epoch (no model selection);
+        Shapes3D models at the best validation epoch.
+  \item The binned models are \emph{not} parameter-matched to ours; a
+        parameter-matched control has not been run.
+  \item Shapes3D results are single-seed; the counterfactual fine-tuning is a
+        short fine-tune of two models, not a retraining of all models.
+\end{itemize}
